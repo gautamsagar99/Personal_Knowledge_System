@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Paperclip, X, Clock, Edit2, Eye } from 'lucide-react';
+import { Paperclip, X, Clock, Edit2, Eye, Bell } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import DatePicker from 'react-datepicker';
+import 'react-datepicker/dist/react-datepicker.css';
 
 export interface Attachment {
   id: string;
@@ -12,12 +14,16 @@ export interface Note {
   id: string;
   title: string;
   content: string;
-  type: 'note' | 'task';
+  type: 'note' | 'task' | 'reminder';
   created_at: string;
   updated_at: string;
   version: number;
   deleted: boolean;
   attachments?: Attachment[];
+  dueDate?: string;
+  reminderDate?: string;
+  reminderSent?: boolean;
+  isReminderEnabled?: boolean;
 }
 
 interface EditorProps {
@@ -42,7 +48,10 @@ export function Editor({ item, onUpdate, vaultPath }: EditorProps) {
   useEffect(() => {
     if (!item) return;
 
-    if (currentTitle !== item.title || currentContent !== item.content) {
+    if (
+      currentTitle !== item.title || 
+      currentContent !== item.content
+    ) {
       const timer = setTimeout(() => {
         onUpdate({
           ...item,
@@ -127,14 +136,46 @@ export function Editor({ item, onUpdate, vaultPath }: EditorProps) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-8 max-w-4xl mx-auto w-full">
-        <input 
-          type="text" 
-          value={currentTitle}
+      <div className="flex-1 overflow-y-auto w-full">
+        <div className="p-8 max-w-4xl mx-auto w-full pb-32">
+          <input 
+            type="text" 
+            value={currentTitle}
           onChange={(e) => setCurrentTitle(e.target.value)}
           className="w-full text-4xl font-bold border-none focus:outline-none focus:ring-0 placeholder:text-gray-300 dark:placeholder:text-zinc-700 text-gray-900 dark:text-zinc-100 mb-6 bg-transparent"
           placeholder="Title"
         />
+
+        {item.type === 'reminder' && (
+          <div className="flex flex-col sm:flex-row gap-4 mb-6 p-4 bg-gray-50 dark:bg-zinc-900/50 rounded-lg border border-gray-100 dark:border-zinc-800/50 items-center">
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-gray-500 dark:text-zinc-400 mb-1 flex items-center">
+                <Bell className="w-3 h-3 mr-1" /> Alert Time
+              </label>
+              <DatePicker
+                selected={item.reminderDate ? new Date(item.reminderDate) : null}
+                onChange={(date) => onUpdate({ ...item, reminderDate: date?.toISOString(), reminderSent: false, updated_at: new Date().toISOString(), version: item.version + 1 })}
+                showTimeSelect
+                timeFormat="HH:mm"
+                timeIntervals={15}
+                timeCaption="time"
+                dateFormat="MMMM d, yyyy h:mm aa"
+                className="w-full bg-white dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded-md px-3 py-1.5 text-sm text-gray-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-colors"
+                placeholderText="Select date and time"
+              />
+            </div>
+              <div className="flex items-center space-x-2 mt-5">
+                <label className="text-sm font-medium text-gray-700 dark:text-zinc-300">Enable Alert</label>
+                <button
+                  type="button"
+                  onClick={() => onUpdate({ ...item, isReminderEnabled: item.isReminderEnabled === false ? true : false, updated_at: new Date().toISOString(), version: item.version + 1 })}
+                  className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${item.isReminderEnabled !== false ? 'bg-blue-600' : 'bg-gray-200 dark:bg-zinc-700'}`}
+                >
+                  <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${item.isReminderEnabled !== false ? 'translate-x-4' : 'translate-x-0'}`} />
+                </button>
+              </div>
+          </div>
+        )}
 
         {item.attachments && item.attachments.length > 0 && (
           <div className="mb-6 flex flex-wrap gap-2">
@@ -153,20 +194,21 @@ export function Editor({ item, onUpdate, vaultPath }: EditorProps) {
           </div>
         )}
 
-        {isPreview ? (
-          <div className="prose dark:prose-invert prose-blue max-w-none w-full pb-32">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {currentContent || '*Nothing written yet...*'}
-            </ReactMarkdown>
-          </div>
-        ) : (
-          <textarea 
-            value={currentContent}
-            onChange={(e) => setCurrentContent(e.target.value)}
-            className="w-full h-full min-h-[500px] border-none focus:outline-none focus:ring-0 resize-none text-lg text-gray-800 dark:text-zinc-300 leading-relaxed placeholder:text-gray-300 dark:placeholder:text-zinc-700 bg-transparent pb-32"
-            placeholder="Start writing..."
-          />
-        )}
+          {isPreview ? (
+            <div className="prose dark:prose-invert prose-blue max-w-none w-full">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {currentContent || '*Nothing written yet...*'}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <textarea 
+              value={currentContent}
+              onChange={(e) => setCurrentContent(e.target.value)}
+              className="w-full h-full min-h-[500px] border-none focus:outline-none focus:ring-0 resize-none text-lg text-gray-800 dark:text-zinc-300 leading-relaxed placeholder:text-gray-300 dark:placeholder:text-zinc-700 bg-transparent"
+              placeholder="Start writing..."
+            />
+          )}
+        </div>
       </div>
     </div>
   );

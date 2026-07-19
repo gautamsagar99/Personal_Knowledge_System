@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, FolderSync, Trash2, FileText, CheckCircle2, RotateCcw, Moon, Sun } from 'lucide-react';
+import { Search, FolderSync, Trash2, FileText, CheckCircle2, RotateCcw, Moon, Sun, Bell, Menu, ArrowLeft } from 'lucide-react';
 import { Editor, Note } from './Editor';
 
 interface MainAppProps {
@@ -9,7 +9,7 @@ interface MainAppProps {
   onToggleTheme: () => void;
 }
 
-type Tab = 'notes' | 'tasks' | 'trash';
+type Tab = 'notes' | 'tasks' | 'reminders' | 'trash';
 
 export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }: MainAppProps) {
   const [items, setItems] = useState<Note[]>([]);
@@ -17,6 +17,7 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
   const [isLoading, setIsLoading] = useState(true);
   const [currentTab, setCurrentTab] = useState<Tab>('notes');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -29,6 +30,8 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
           new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
         );
         setItems(activeItems);
+      } else {
+        setItems([]);
       }
     } catch (e) {
       console.error(e);
@@ -45,6 +48,74 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
     }
   }, [vaultPath, currentTab]);
 
+  // Request Notification permission
+  useEffect(() => {
+    if (Notification.permission !== 'granted' && Notification.permission !== 'denied') {
+      Notification.requestPermission();
+    }
+  }, []);
+
+  // Background Reminder Engine
+  useEffect(() => {
+    if (!vaultPath) return;
+
+    const checkReminders = async () => {
+      try {
+        const response = await window.api.readDir({ folderPath: vaultPath, subDir: 'reminders' });
+        if (!response.success || !response.data) return;
+
+        const now = new Date();
+        const remindersData = response.data;
+        let needsLocalRefresh = false;
+
+        for (let i = 0; i < remindersData.length; i++) {
+          const item = remindersData[i];
+          if (!item.deleted && item.reminderDate && !item.reminderSent && item.isReminderEnabled !== false) {
+            const reminderTime = new Date(item.reminderDate);
+            if (now >= reminderTime) {
+              // Trigger Notification
+              if (Notification.permission === 'granted') {
+                new Notification(item.title || 'Reminder', {
+                  body: "It's time for your reminder!",
+                  requireInteraction: true,
+                  icon: 'assets/icon.png'
+                });
+              }
+
+              const updatedItem = {
+                ...item,
+                reminderSent: true,
+                updated_at: now.toISOString(),
+                version: item.version + 1
+              };
+
+              // Persist
+              await window.api.writeFile({
+                folderPath: vaultPath,
+                subDir: 'reminders',
+                fileName: `${item.id}.json`,
+                content: updatedItem
+              });
+
+              if (currentTab === 'reminders') {
+                needsLocalRefresh = true;
+              }
+            }
+          }
+        }
+        
+        if (needsLocalRefresh) {
+          fetchItems();
+        }
+      } catch (e) {
+        console.error("Failed to check reminders", e);
+      }
+    };
+
+    const interval = setInterval(checkReminders, 10000); 
+    return () => clearInterval(interval);
+  }, [vaultPath, currentTab]);
+
   const handleCapture = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && inputValue.trim()) {
       if (currentTab === 'trash') return; 
@@ -54,7 +125,7 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
         id: crypto.randomUUID(),
         title: inputValue.trim(),
         content: '',
-        type: currentTab === 'tasks' ? 'task' : 'note',
+        type: currentTab === 'tasks' ? 'task' : (currentTab === 'reminders' ? 'reminder' : 'note'),
         created_at: now,
         updated_at: now,
         version: 1,
@@ -115,7 +186,7 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
     e.stopPropagation();
     if (selectedItemId === item.id) setSelectedItemId(null);
 
-    const originalSubDir = item.type === 'task' ? 'tasks' : 'notes';
+    const originalSubDir = item.type === 'task' ? 'tasks' : (item.type === 'reminder' ? 'reminders' : 'notes');
     const updatedItem = { ...item, deleted: false, updated_at: new Date().toISOString(), version: item.version + 1 };
     
     setItems(prev => prev.filter(n => n.id !== item.id));
@@ -139,9 +210,18 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
   const selectedItem = items.find(i => i.id === selectedItemId) || null;
 
   return (
-    <div className="flex h-screen bg-white dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 overflow-hidden w-full transition-colors">
+    <div className="flex h-screen bg-white dark:bg-zinc-950 text-gray-900 dark:text-zinc-100 overflow-hidden w-full transition-colors relative">
+      
+      {/* Mobile Sidebar Overlay */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/20 dark:bg-black/40 z-20 md:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
       {/* 1. Sidebar */}
-      <div className="w-56 border-r border-gray-200 dark:border-zinc-800 flex flex-col bg-gray-50 dark:bg-zinc-900 flex-shrink-0 transition-colors">
+      <div className={`fixed md:relative z-30 h-full w-64 md:w-56 border-r border-gray-200 dark:border-zinc-800 flex flex-col bg-gray-50 dark:bg-zinc-900 flex-shrink-0 transition-transform duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:hidden'}`}>
         <div className="p-4 border-b border-gray-200 dark:border-zinc-800 font-bold text-gray-800 dark:text-zinc-200 tracking-tight flex items-center justify-between">
           Personal Brain
           <button onClick={onToggleTheme} className="p-1 text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors rounded-md hover:bg-gray-200 dark:hover:bg-zinc-800">
@@ -156,6 +236,9 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
             <button onClick={() => setCurrentTab('tasks')} className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${currentTab === 'tasks' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-800 hover:text-gray-900 dark:hover:text-zinc-100'}`}>
               <CheckCircle2 className="mr-3 h-4 w-4" /> Tasks
             </button>
+            <button onClick={() => setCurrentTab('reminders')} className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${currentTab === 'reminders' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-800 hover:text-gray-900 dark:hover:text-zinc-100'}`}>
+              <Bell className="mr-3 h-4 w-4" /> Reminders
+            </button>
             <button onClick={() => setCurrentTab('trash')} className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-md transition-colors ${currentTab === 'trash' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' : 'text-gray-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-800 hover:text-gray-900 dark:hover:text-zinc-100'}`}>
               <Trash2 className="mr-3 h-4 w-4" /> Trash
             </button>
@@ -169,8 +252,14 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
       </div>
 
       {/* 2. Middle List Pane */}
-      <div className="w-80 border-r border-gray-200 dark:border-zinc-800 flex flex-col bg-gray-50 dark:bg-zinc-900/50 flex-shrink-0 transition-colors">
-        <div className="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 sticky top-0 transition-colors z-10">
+      <div className={`w-full md:w-80 border-r border-gray-200 dark:border-zinc-800 flex-col bg-gray-50 dark:bg-zinc-900/50 flex-shrink-0 transition-colors ${selectedItemId ? 'hidden md:flex' : 'flex'}`}>
+        <div className="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 sticky top-0 transition-colors z-10 flex gap-2">
+          <button 
+            className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-md transition-colors"
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <div className="relative flex items-center w-full">
             <Search className="absolute left-3 h-4 w-4 text-gray-400 dark:text-zinc-500" />
             <input
@@ -209,9 +298,20 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
                     {item.title || 'Untitled'}
                   </h4>
                 </div>
-                <div className="text-xs text-gray-400 dark:text-zinc-500 mt-1 flex items-center">
-                  {new Date(item.updated_at).toLocaleDateString()}
-                  {item.attachments && item.attachments.length > 0 && <span className="ml-2">• {item.attachments.length} attach</span>}
+                <div className="text-xs text-gray-400 dark:text-zinc-500 mt-2 flex flex-col gap-1">
+                  <div className="flex items-center">
+                    {new Date(item.updated_at).toLocaleDateString()}
+                    {item.attachments && item.attachments.length > 0 && <span className="ml-2">• {item.attachments.length} attach</span>}
+                  </div>
+                  
+                  {item.type === 'reminder' && item.reminderDate && (
+                    <div className="flex items-center gap-3 mt-1 flex-wrap">
+                      <span className={`flex items-center ${item.isReminderEnabled === false ? 'text-gray-400 dark:text-zinc-500 line-through' : (item.reminderSent ? 'text-gray-400 dark:text-zinc-500' : 'text-orange-500 dark:text-orange-400 font-medium')}`}>
+                        <Bell className="w-3 h-3 mr-1" />
+                        {new Date(item.reminderDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 
                 <div className="absolute top-2 right-2 flex space-x-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/80 dark:bg-zinc-800/80 rounded backdrop-blur-sm">
@@ -231,7 +331,19 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
       </div>
 
       {/* 3. Right Editor Pane */}
-      <Editor item={selectedItem} onUpdate={handleUpdateItem} vaultPath={vaultPath} />
+      <div className={`flex-col flex-1 bg-white dark:bg-zinc-950 overflow-hidden ${!selectedItemId ? 'hidden md:flex' : 'flex'}`}>
+        {selectedItemId && (
+          <div className="md:hidden border-b border-gray-200 dark:border-zinc-800 p-2 bg-gray-50 dark:bg-zinc-900">
+            <button 
+              onClick={() => setSelectedItemId(null)}
+              className="flex items-center text-sm text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-100"
+            >
+              <ArrowLeft className="w-4 h-4 mr-1" /> Back
+            </button>
+          </div>
+        )}
+        <Editor item={selectedItem} onUpdate={handleUpdateItem} vaultPath={vaultPath} />
+      </div>
     </div>
   );
 }

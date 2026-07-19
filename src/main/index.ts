@@ -7,8 +7,10 @@ import { setupStorageHandlers } from './storage'
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: 1024,
+    height: 768,
+    minWidth: 800,
+    minHeight: 600,
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
@@ -39,9 +41,11 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+app.name = 'Personal Brain'
+
 app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  // Set app user model id for windows to our app name for cleaner notifications
+  electronApp.setAppUserModelId('Personal Brain')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.

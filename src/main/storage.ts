@@ -20,7 +20,7 @@ export function setupStorageHandlers() {
 
   ipcMain.handle('initialize-vault', async (_, folderPath) => {
     try {
-      const directories = ['notes', 'tasks', 'attachments', 'trash', 'metadata'];
+      const directories = ['notes', 'tasks', 'reminders', 'attachments', 'trash', 'metadata'];
       for (const dir of directories) {
         await fs.mkdir(path.join(folderPath, dir), { recursive: true });
       }
@@ -32,7 +32,9 @@ export function setupStorageHandlers() {
 
   ipcMain.handle('write-file', async (_, { folderPath, subDir, fileName, content }) => {
     try {
-      const fullPath = path.join(folderPath, subDir, fileName);
+      const dirPath = path.join(folderPath, subDir);
+      await fs.mkdir(dirPath, { recursive: true });
+      const fullPath = path.join(dirPath, fileName);
       await fs.writeFile(fullPath, JSON.stringify(content, null, 2), 'utf-8');
       return { success: true };
     } catch (error: any) {
