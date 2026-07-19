@@ -9,16 +9,17 @@ interface ListScreenProps {
   currentTab: Tab;
   setCurrentTab: (tab: Tab) => void;
   onSelectItem: (id: string) => void;
+  lastUpdated?: number;
 }
 
-export default function ListScreen({ isDarkMode, currentTab, setCurrentTab, onSelectItem }: ListScreenProps) {
+export default function ListScreen({ isDarkMode, currentTab, setCurrentTab, onSelectItem, lastUpdated }: ListScreenProps) {
   const [items, setItems] = useState<Note[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   useEffect(() => {
     loadItems();
-  }, [currentTab]);
+  }, [currentTab, lastUpdated]);
 
   const loadItems = async () => {
     const data = await readDir(currentTab);
@@ -92,7 +93,7 @@ export default function ListScreen({ isDarkMode, currentTab, setCurrentTab, onSe
             onPress={() => onSelectItem(item.id)}
           >
             <Text style={[styles.itemTitle, { color: colors.text }]} numberOfLines={1}>{item.title}</Text>
-            <Text style={[styles.itemPreview, { color: colors.subText }]} numberOfLines={1}>{item.content.substring(0, 50)}</Text>
+            <Text style={[styles.itemPreview, { color: colors.subText }]} numberOfLines={1}>{(item.content || '').substring(0, 50)}</Text>
             <Text style={[styles.itemDate, { color: colors.subText }]}>{new Date(item.updated_at).toLocaleDateString()}</Text>
           </TouchableOpacity>
         )}

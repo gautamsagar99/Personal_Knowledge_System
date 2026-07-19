@@ -40,12 +40,65 @@ export function MainApp({ vaultPath, onSwitchVault, isDarkMode, onToggleTheme }:
     }
   };
 
+  const syncWithServer = async () => {
+    try {
+      const allLocal = [];
+      const dirs = ['notes', 'tasks', 'reminders', 'trash'];
+      for (const dir of dirs) {
+        const response = await window.api.readDir({ folderPath: vaultPath, subDir: dir });
+        if (response.success && response.data) {
+          allLocal.push(...response.data);
+        }
+      }
+
+      const res = await fetch('https://sagarserver.duckdns.org/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: allLocal }),
+      });
+      
+      if (!res.ok) throw new Error('Sync failed');
+      const data = await res.json();
+      
+      if (data.items) {
+        let changed = false;
+        for (const item of data.items) {
+          const subDir = item.deleted ? 'trash' : (item.type === 'task' ? 'tasks' : item.type === 'reminder' ? 'reminders' : 'notes');
+          
+          // Delete from other dirs to prevent duplicates when moving to/from trash
+          const allDirs = ['notes', 'tasks', 'reminders', 'trash'];
+          for (const other of allDirs) {
+            if (other !== subDir) {
+               await window.api.deleteFile({ folderPath: vaultPath, subDir: other, fileName: `${item.id}.json` });
+            }
+          }
+
+          await window.api.writeFile({
+            folderPath: vaultPath,
+            subDir,
+            fileName: `${item.id}.json`,
+            content: item
+          });
+          changed = true;
+        }
+        if (changed) fetchItems();
+      }
+    } catch (e) {
+      console.error('Error syncing:', e);
+    }
+  };
+
   useEffect(() => {
     fetchItems();
     setSelectedItemId(null); 
     if (inputRef.current && currentTab !== 'trash') {
       inputRef.current.focus();
     }
+    
+    // Auto-sync
+    syncWithServer();
+    const syncInterval = setInterval(syncWithServer, 10000);
+    return () => clearInterval(syncInterval);
   }, [vaultPath, currentTab]);
 
   // Request Notification permission

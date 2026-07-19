@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, SafeAreaView, useColorScheme, Platform, StatusBar as RNStatusBar } from 'react-native';
-import { initVault, Note } from './src/storage';
+import { initVault, Note, syncWithServer } from './src/storage';
 import ListScreen from './src/components/ListScreen';
 import EditorScreen from './src/components/EditorScreen';
 
@@ -13,9 +13,18 @@ export default function App() {
   const [isReady, setIsReady] = useState(false);
   const [currentTab, setCurrentTab] = useState<Tab>('notes');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<number>(0);
 
   useEffect(() => {
     initVault().then(() => setIsReady(true));
+
+    // Auto-sync with server every 10 seconds
+    syncWithServer().then(() => setLastUpdated(Date.now()));
+    const syncInterval = setInterval(() => {
+      syncWithServer().then(() => setLastUpdated(Date.now()));
+    }, 10000);
+    
+    return () => clearInterval(syncInterval);
   }, []);
 
   if (!isReady) {
@@ -38,6 +47,7 @@ export default function App() {
             currentTab={currentTab}
             setCurrentTab={setCurrentTab}
             onSelectItem={(id) => setSelectedItemId(id)}
+            lastUpdated={lastUpdated}
           />
         )}
       </View>
